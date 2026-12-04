@@ -2761,7 +2761,7 @@ function cargarMediciones(datos){
   const columnas=claves.map(c=>nombres[c]||nombrePropio(c));
   const anterior=tablas.mediciones;
   const mismos=JSON.stringify(anterior.columnas)===JSON.stringify(columnas);
-  const filas=datos.datos.map(r=>{
+  const filas=datos.datos.filter(r=>normalizar(r.PREDIO??r.predio).replace(/\s+/g," ").includes("las acacias upm")).map(r=>{
     const m=texto(r.PREDIO).match(/LAS\s+ACACIAS\s+UPM\s*[-–—]\s*(.+?)\s*$/i);
     return {cuadro:m?normalizarCuadro(m[1]):"",valores:claves.map(c=>{
       const v=r[c];if(v===null||v===undefined)return "";
