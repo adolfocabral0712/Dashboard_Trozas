@@ -163,7 +163,7 @@ dialog h2{margin-top:0;font-family:Georgia,serif;color:var(--bosque)}
 .tabla-insumos .nota-fila{display:flex;align-items:center;gap:8px;width:340px}
 .tabla-insumos .nota-texto.corta{display:block;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.3;-webkit-line-clamp:unset;-webkit-box-orient:unset}
 .tabla-insumos .leer-nota{flex:0 0 auto;margin:0;padding:4px 7px;white-space:nowrap}
-.tarjetas-principales{grid-template-columns:repeat(3,minmax(0,1fr))}
+.tarjetas-principales{grid-template-columns:repeat(4,minmax(0,1fr))}
 #modalChapas{width:min(500px,94vw)}
 #modalChapas .tabla-detalle{table-layout:fixed}
 #modalChapas .tabla-detalle th{line-height:1.4;vertical-align:middle}
@@ -272,11 +272,19 @@ dialog h2{margin-top:0;font-family:Georgia,serif;color:var(--bosque)}
   <article class="tarjeta">
     <div class="icono-tarjeta"><svg aria-hidden="true"><use href="#i-troncos"/></svg></div>
     <div class="tarjeta-contenido">
-      <h2>PRODUCCIÓN</h2>
+      <h2>PRODUCCIÓN TROZAS</h2>
       <div id="numero-produccion" class="numero">—</div>
       <div id="fecha-produccion" class="detalle">Último dato: —</div>
     </div>
   </article>
+  <button id="tarjetaProduccionPulpa" class="tarjeta" type="button" aria-haspopup="dialog" aria-controls="modalProduccionPulpa">
+    <div class="icono-tarjeta"><svg aria-hidden="true"><use href="#i-troncos"/></svg></div>
+    <div class="tarjeta-contenido">
+      <h2>PRODUCCIÓN PULPA</h2>
+      <div id="numero-produccion-pulpa" class="numero">—</div>
+      <div class="detalle">m³ · Ver detalle por producto</div>
+    </div>
+  </button>
   <article class="tarjeta stock-monte">
     <div class="icono-tarjeta"><svg aria-hidden="true"><use href="#i-bosque"/></svg></div>
     <div class="tarjeta-contenido">
@@ -524,6 +532,19 @@ dialog h2{margin-top:0;font-family:Georgia,serif;color:var(--bosque)}
     Se utilizan los registros completos de ambas tablas: todos los cuadros.
   </p>
   <button id="cerrarChapas" class="secundario">Cerrar</button>
+</dialog>
+
+<dialog id="modalProduccionPulpa" aria-labelledby="tituloProduccionPulpa">
+  <h2 id="tituloProduccionPulpa">PRODUCCIÓN PULPA</h2>
+  <p id="alcanceProduccionPulpa" class="alcance"></p>
+  <div style="overflow-x:auto">
+    <table class="tabla-detalle">
+      <thead><tr><th scope="col">Producto</th><th scope="col">M³</th></tr></thead>
+      <tbody id="detalleProduccionPulpa"></tbody>
+      <tfoot><tr><td>Total</td><td id="totalProduccionPulpa">—</td></tr></tfoot>
+    </table>
+  </div>
+  <button id="cerrarProduccionPulpa" class="secundario" type="button">Cerrar</button>
 </dialog>
 
 <dialog id="modalDescarte" aria-labelledby="tituloDescarte">
@@ -2511,6 +2532,61 @@ function actualizarDespachoDiario(){
   $("avisoDespachoDiario").textContent=excluidos?"Registros sin producto válido o sin coincidencia única de fecha y quincena: "+numero(excluidos)+".":"";
 }
 
+const PRODUCTOS_PULPA=["PULPA E GRANDIS 7.20 FSC","PULPA E GRANDIS 5.80 FSC"];
+
+function calculoProduccionPulpa(){
+  const t=tablas.mediciones;
+  const grupos=PRODUCTOS_PULPA.map(producto=>({producto,total:0,pilas:0,sinMedicion:0}));
+  const resultado={grupos,total:0,sinMedicion:0,error:""};
+  if(t.cargando||!t.lectura||t.error){
+    resultado.error=t.cargando?"Actualizando Mediciones pulpa...":t.error||"Pendiente de lectura de Mediciones pulpa.";
+    return resultado;
+  }
+  if(!t.claves?.includes("PRODUCTO")||!t.claves?.includes("M3")){
+    resultado.error="Mediciones pulpa necesita las columnas PRODUCTO y M3.";
+    return resultado;
+  }
+  for(const fila of filasCuadro("mediciones")){
+    const grupo=grupos.find(g=>claveProducto(g.producto)===claveProducto(fila.productoPulpa));
+    if(!grupo)continue;
+    grupo.pilas++;
+    if(!tieneContenido(fila.m3Pulpa)){
+      grupo.sinMedicion++;resultado.sinMedicion++;continue;
+    }
+    const valor=numeroCelda(fila.m3Pulpa);
+    if(!Number.isFinite(valor)){
+      resultado.error="Hay valores no numéricos en M3 para "+grupo.producto+".";
+      return resultado;
+    }
+    grupo.total+=valor;resultado.total+=valor;
+  }
+  return resultado;
+}
+
+function mostrarDetalleProduccionPulpa(){
+  const d=calculoProduccionPulpa(),fragmento=document.createDocumentFragment();
+  for(const grupo of d.grupos){
+    const tr=document.createElement("tr"),nombre=document.createElement("td"),valor=document.createElement("td");
+    nombre.textContent=grupo.producto;valor.textContent=d.error?"—":numero(grupo.total);
+    tr.append(nombre,valor);fragmento.append(tr);
+  }
+  $("detalleProduccionPulpa").replaceChildren(fragmento);
+  $("totalProduccionPulpa").textContent=d.error?"—":numero(d.total);
+  const cuadro=cuadroSeleccionado==="__SIN_CUADRO__"?"Sin cuadro":cuadroSeleccionado||"Todos los cuadros";
+  $("alcanceProduccionPulpa").textContent=d.error||
+    "Cuadro: "+cuadro+" · Suma de M³ de Mediciones pulpa."+
+    (d.sinMedicion?" "+numero(d.sinMedicion)+" pilas sin M³ informado, excluidas de la suma.":"");
+  $("alcanceProduccionPulpa").classList.toggle("error",Boolean(d.error));
+}
+
+function actualizarProduccionPulpa(){
+  const d=calculoProduccionPulpa();
+  $("numero-produccion-pulpa").textContent=d.error?"—":numero(d.total);
+  $("tarjetaProduccionPulpa").title=d.error||"Suma de M³ · Grandis 7.20 FSC + Grandis 5.80 FSC · cuadro seleccionado";
+  $("numero-produccion-pulpa").classList.toggle("error",Boolean(tablas.mediciones.error)||Boolean(d.error&&!tablas.mediciones.cargando&&tablas.mediciones.lectura));
+  if($("modalProduccionPulpa").open)mostrarDetalleProduccionPulpa();
+}
+
 function actualizarEstado(){
   const errores=Object.entries(tablas)
     .filter(([,t])=>t.error)
@@ -2527,6 +2603,7 @@ function actualizarEstado(){
 function actualizarDashboard(){
   actualizarTransito();
   actualizarSelectorCuadro();
+  actualizarProduccionPulpa();
   actualizarTotales();
   actualizarChapas();
   actualizarTrozasCamion();
@@ -2765,7 +2842,7 @@ function cargarMediciones(datos){
   const mismos=JSON.stringify(anterior.columnas)===JSON.stringify(columnas);
   const filas=datos.datos.filter(r=>normalizar(r.PREDIO??r.predio).replace(/\s+/g," ").includes("las acacias upm")).map(r=>{
     const m=texto(r.PREDIO).match(/LAS\s+ACACIAS\s+UPM\s*[-–—]\s*(.+?)\s*$/i);
-    return {cuadro:m?normalizarCuadro(m[1]):"",valores:claves.map(c=>{
+    return {cuadro:m?normalizarCuadro(m[1]):"",productoPulpa:texto(r.PRODUCTO),m3Pulpa:r.M3,valores:claves.map(c=>{
       const v=r[c];if(v===null||v===undefined)return "";
       if(c==="CREACION"){
         const fecha=fechaTexto(v),hora=texto(v).match(/[ T](\d{2}:\d{2}(?::\d{2})?)/);
@@ -2806,7 +2883,7 @@ async function descargarMediciones(){
   }catch(e){
     t.error=e.name==="AbortError"?"Mediciones pulpa: la descarga superó los 90 segundos.":e.message;
   }finally{
-    clearTimeout(timer);t.cargando=false;actualizarEstado();mostrar();
+    clearTimeout(timer);t.cargando=false;actualizarProduccionPulpa();actualizarEstado();mostrar();
   }
 }
 
@@ -3033,6 +3110,14 @@ $("cerrarTrozasCamion").addEventListener("click",()=>{
 $("cerrarChapas").addEventListener("click",()=>{
   $("modalChapas").close();
 });
+$("tarjetaProduccionPulpa").addEventListener("click",()=>{
+  mostrarDetalleProduccionPulpa();
+  $("modalProduccionPulpa").showModal();
+});
+$("cerrarProduccionPulpa").addEventListener("click",()=>{
+  $("modalProduccionPulpa").close();
+});
+
 $("cerrarDescarte").addEventListener("click",()=>{
   $("modalDescarte").close();
 });
