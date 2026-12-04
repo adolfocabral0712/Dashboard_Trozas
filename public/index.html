@@ -52,6 +52,15 @@ button.tarjeta{font:inherit;width:100%;color:var(--texto)}
 button.tarjeta:hover{border-color:var(--oro);background:#fffdf4}
 .error,.negativo{color:#aa3c35!important}
 .grafico,.panel,.grafico-quincena{background:var(--tarjeta);border:1px solid var(--borde);border-radius:13px;box-shadow:var(--sombra);overflow:hidden}
+.grafico-interactivo{cursor:pointer}
+.grafico-interactivo:hover{border-color:var(--oro)}
+.grafico-interactivo:focus-visible{outline:3px solid #b5995f80;outline-offset:3px}
+#modalProduccionTrozas{width:min(720px,94vw)}
+#modalProduccionTrozas .tabla-detalle{font-size:13px}
+#modalProduccionTrozas th,#modalProduccionTrozas td{min-width:0;max-width:none;white-space:nowrap;text-align:center;padding:10px}
+#modalProduccionTrozas tbody tr,#modalProduccionTrozas tbody tr:hover{background:var(--tarjeta)}
+#modalProduccionTrozas .color-produccion{display:inline-flex;align-items:center;gap:8px}
+#modalProduccionTrozas .nota-factores{font-size:11px;color:var(--secundario);line-height:1.6}
 .grafico h2{font-family:Georgia,serif;font-size:17px;color:var(--bosque);margin:0 18px;padding:18px 0;border-bottom:1px solid #b5995f90;display:flex;align-items:center;justify-content:center;gap:10px;text-align:center}
 .grafico h2 svg{width:24px;height:24px;color:var(--oro);flex-shrink:0}
 .visual{min-height:300px;display:flex;align-items:center;justify-content:center;padding:7px 2px}
@@ -357,10 +366,10 @@ dialog h2{margin-top:0;font-family:Georgia,serif;color:var(--bosque)}
 </section>
 
 <section class="graficos" aria-label="Gráficos">
-  <article class="grafico">
+  <article id="abrirProduccionTrozas" class="grafico grafico-interactivo" role="button" tabindex="0" aria-haspopup="dialog" aria-controls="modalProduccionTrozas" aria-label="Ver detalle de Producción Trozas Monte por color, cantidad y mcs">
     <h2><svg aria-hidden="true"><use href="#i-bosque"/></svg>PRODUCCIÓN TROZAS MONTE</h2>
     <div id="graficoProduccionColor" class="visual"></div>
-    <div class="alcance">Responde a los filtros de Producción.</div>
+    <div class="alcance">Ver detalle de cantidades y mcs · Responde a los filtros de Producción.</div>
   </article>
   <article class="grafico">
     <h2><svg aria-hidden="true"><use href="#i-camion"/></svg>DESPACHO DE TROZAS</h2>
@@ -532,6 +541,20 @@ dialog h2{margin-top:0;font-family:Georgia,serif;color:var(--bosque)}
     Se utilizan los registros completos de ambas tablas: todos los cuadros.
   </p>
   <button id="cerrarChapas" class="secundario">Cerrar</button>
+</dialog>
+
+<dialog id="modalProduccionTrozas" aria-labelledby="tituloProduccionTrozas">
+  <h2 id="tituloProduccionTrozas">PRODUCCIÓN TROZAS MONTE</h2>
+  <p id="alcanceProduccionTrozas" class="alcance"></p>
+  <div style="overflow-x:auto">
+    <table class="tabla-detalle">
+      <thead><tr><th scope="col">Color</th><th scope="col">Cantidad de trozas</th><th scope="col">mcs</th></tr></thead>
+      <tbody id="detalleProduccionTrozas"></tbody>
+      <tfoot><tr><td>TOTAL</td><td id="totalTrozasDetalle">—</td><td id="totalMcsTrozasDetalle">—</td></tr></tfoot>
+    </table>
+  </div>
+  <p class="nota-factores">mcs: Rojo × 0,746 · Amarillo × 0,876 · Verde × 1,253.<br>Incluye ajustes y respeta el Cuadro seleccionado y los filtros de la tabla Producción.</p>
+  <button id="cerrarProduccionTrozas" class="secundario" type="button">Cerrar</button>
 </dialog>
 
 <dialog id="modalProduccionPulpa" aria-labelledby="tituloProduccionPulpa">
@@ -1980,16 +2003,48 @@ function dibujarGrafico(id,series,anillo,etiqueta){
   $(id).replaceChildren(svg);
 }
 
+function calculoProduccionTrozas(){
+  const p=tablas.produccion,ajuste=ajustesSeleccionados();
+  const error=p.cargando?"Cargando Producción...":!p.lectura?"Pendiente de lectura de Producción.":p.error||ajuste.error||p.faltantes.join(", ");
+  const seleccion=filtradas("produccion");
+  const grupos=COLORES.map(color=>{
+    const cantidad=seleccion.reduce((s,f)=>s+f.produccion[color],0)+ajuste.valores[color];
+    return {color,cantidad,mcs:cantidad*FACTORES_STOCK[color.toLowerCase()]};
+  });
+  return {error,grupos,totalCantidad:grupos.reduce((s,g)=>s+g.cantidad,0),totalMcs:grupos.reduce((s,g)=>s+g.mcs,0)};
+}
+
+function mostrarDetalleProduccionTrozas(){
+  const d=calculoProduccionTrozas(),fragmento=document.createDocumentFragment();
+  const mcs=v=>v.toLocaleString("es-UY",{minimumFractionDigits:2,maximumFractionDigits:2});
+  for(const grupo of d.grupos){
+    const tr=document.createElement("tr"),color=document.createElement("td"),cantidad=document.createElement("td"),volumen=document.createElement("td");
+    const etiqueta=document.createElement("span"),punto=document.createElement("span"),nombre=document.createElement("span");
+    etiqueta.className="color-produccion";punto.className="punto";punto.style.background=PALETA[grupo.color];nombre.textContent=grupo.color;
+    etiqueta.append(punto,nombre);color.append(etiqueta);
+    cantidad.textContent=d.error?"—":numero(grupo.cantidad);volumen.textContent=d.error?"—":mcs(grupo.mcs);
+    tr.append(color,cantidad,volumen);fragmento.append(tr);
+  }
+  $("detalleProduccionTrozas").replaceChildren(fragmento);
+  $("totalTrozasDetalle").textContent=d.error?"—":numero(d.totalCantidad);
+  $("totalMcsTrozasDetalle").textContent=d.error?"—":mcs(d.totalMcs);
+  const cuadro=cuadroSeleccionado==="__SIN_CUADRO__"?"Sin cuadro":cuadroSeleccionado||"Todos los cuadros";
+  $("alcanceProduccionTrozas").textContent=d.error||"Detalle por color · Cuadro: "+cuadro;
+  $("alcanceProduccionTrozas").classList.toggle("error",Boolean(d.error));
+}
+
+function abrirDetalleProduccionTrozas(){
+  mostrarDetalleProduccionTrozas();
+  $("modalProduccionTrozas").showModal();
+}
+
 function actualizarGraficos(){
   const ajuste=ajustesSeleccionados();
   const p=tablas.produccion,r=tablas.recibo;
   const seleccion=filtradas("produccion");
 
-  const problemaP=p.cargando
-    ?"Cargando Producción..."
-    :!p.lectura
-      ?"Pendiente de lectura de Producción."
-      :p.error||ajuste.error||p.faltantes.join(", ");
+  const produccionTrozas=calculoProduccionTrozas();
+  const problemaP=produccionTrozas.error;
 
   if(problemaP){
     mensajeGrafico("graficoProduccionColor",problemaP);
@@ -1998,8 +2053,7 @@ function actualizarGraficos(){
       "graficoProduccionColor",
       ["ROJO","VERDE","AMARILLO"].map(color=>({
         nombre:color,color:PALETA[color],
-        valor:seleccion.reduce(
-          (s,f)=>s+f.produccion[color],0)+ajuste.valores[color]
+        valor:produccionTrozas.grupos.find(g=>g.color===color).cantidad
       })),
       true,"TROZAS PRODUCIDAS"
     );
@@ -2621,6 +2675,7 @@ function actualizarDashboard(){
   actualizarGraficoQuincena();
   actualizarEstado();
   if($("modalDescarte").open)mostrarDetalleDescarte();
+  if($("modalProduccionTrozas").open)mostrarDetalleProduccionTrozas();
 }
 
 function encabezado(){
@@ -3122,6 +3177,16 @@ $("cerrarTrozasCamion").addEventListener("click",()=>{
 $("cerrarChapas").addEventListener("click",()=>{
   $("modalChapas").close();
 });
+$("abrirProduccionTrozas").addEventListener("click",abrirDetalleProduccionTrozas);
+$("abrirProduccionTrozas").addEventListener("keydown",evento=>{
+  if(evento.key==="Enter"||evento.key===" "){
+    evento.preventDefault();abrirDetalleProduccionTrozas();
+  }
+});
+$("cerrarProduccionTrozas").addEventListener("click",()=>{
+  $("modalProduccionTrozas").close();
+});
+
 $("tarjetaProduccionPulpa").addEventListener("click",()=>{
   mostrarDetalleProduccionPulpa();
   $("modalProduccionPulpa").showModal();
