@@ -2752,13 +2752,15 @@ function cargarMediciones(datos){
     datos.datos.some(r=>!r||typeof r!=="object"||Array.isArray(r))){
     throw new Error("Mediciones pulpa: se esperaba un JSON con una lista datos.");
   }
+  const ocultas=new Set(["cosecha","lat","latitud","long","longitud","activo"]);
   const claves=[...new Set([
     ...(Array.isArray(datos.columnas)?datos.columnas.filter(c=>typeof c==="string"&&c.trim()):[]),
     ...datos.datos.flatMap(r=>Object.keys(r))
-  ])];
+  ])].filter(c=>!ocultas.has(claveColumna(c)));
   if(!claves.length)throw new Error("Mediciones pulpa: no se encontraron columnas.");
   const nombres={M3:"M³",LAT:"Latitud",LONG:"Longitud",CREACION:"Fecha creación"};
   const columnas=claves.map(c=>nombres[c]||nombrePropio(c));
+  const indicePila=claves.findIndex(c=>claveColumna(c)==="pila");
   const anterior=tablas.mediciones;
   const mismos=JSON.stringify(anterior.columnas)===JSON.stringify(columnas);
   const filas=datos.datos.filter(r=>normalizar(r.PREDIO??r.predio).replace(/\s+/g," ").includes("las acacias upm")).map(r=>{
@@ -2779,7 +2781,7 @@ function cargarMediciones(datos){
   Object.assign(anterior,{
     columnas,filas,claves,
     filtros:mismos?anterior.filtros:columnas.map(()=>""),
-    orden:mismos?anterior.orden:null,
+    orden:mismos&&anterior.orden!==null?anterior.orden:(indicePila>=0?indicePila:null),
     direccion:mismos?anterior.direccion:1,
     pagina:mismos?anterior.pagina:1,
     lectura:new Date().toISOString(),
@@ -2933,7 +2935,8 @@ $("quitar").addEventListener("click",()=>{
   for(const t of Object.values(tablas)){
     t.busqueda="";
     t.filtros=t.columnas.map(()=>"");
-    t.orden=null;
+    t.orden=t===tablas.mediciones?t.columnas.findIndex(c=>claveColumna(c)==="pila"):null;
+    if(t.orden===-1)t.orden=null;
     t.direccion=1;
     t.pagina=1;
   }
