@@ -308,7 +308,7 @@ dialog h2{margin-top:0;font-family:Georgia,serif;color:var(--bosque)}
     <div class="icono-tarjeta"><svg aria-hidden="true"><use href="#i-troncos"/></svg></div>
     <div class="tarjeta-contenido">
       <h2>STOCK ROJO</h2>
-      <div class="stock-valor"><span id="stock-rojo" class="numero">—</span><span id="camiones-rojo" class="camiones-stock" hidden></span><span id="conversion-rojo" class="camiones-stock" hidden></span></div>
+      <div class="stock-valor"><span id="stock-rojo" class="numero">—</span><span id="camiones-rojo" class="camiones-stock" hidden></span><span id="conversion-rojo" class="numero" hidden></span></div>
       <div id="detalle-stock-rojo" class="detalle">Pendiente de lectura</div>
     </div>
   </article>
@@ -316,7 +316,7 @@ dialog h2{margin-top:0;font-family:Georgia,serif;color:var(--bosque)}
     <div class="icono-tarjeta"><svg aria-hidden="true"><use href="#i-troncos"/></svg></div>
     <div class="tarjeta-contenido">
       <h2>STOCK AMARILLO</h2>
-      <div class="stock-valor"><span id="stock-amarillo" class="numero">—</span><span id="camiones-amarillo" class="camiones-stock" hidden></span><span id="conversion-amarillo" class="camiones-stock" hidden></span></div>
+      <div class="stock-valor"><span id="stock-amarillo" class="numero">—</span><span id="camiones-amarillo" class="camiones-stock" hidden></span><span id="conversion-amarillo" class="numero" hidden></span></div>
       <div id="detalle-stock-amarillo" class="detalle">Pendiente de lectura</div>
     </div>
   </article>
@@ -324,7 +324,7 @@ dialog h2{margin-top:0;font-family:Georgia,serif;color:var(--bosque)}
     <div class="icono-tarjeta"><svg aria-hidden="true"><use href="#i-troncos"/></svg></div>
     <div class="tarjeta-contenido">
       <h2>STOCK VERDE</h2>
-      <div class="stock-valor"><span id="stock-verde" class="numero">—</span><span id="camiones-verde" class="camiones-stock" hidden></span><span id="conversion-verde" class="camiones-stock" hidden></span></div>
+      <div class="stock-valor"><span id="stock-verde" class="numero">—</span><span id="camiones-verde" class="camiones-stock" hidden></span><span id="conversion-verde" class="numero" hidden></span></div>
       <div id="detalle-stock-verde" class="detalle">Pendiente de lectura</div>
     </div>
   </article>
@@ -1648,7 +1648,8 @@ function ponerStock(id,valor,detalle,error=false){
 
   const conversion=$("conversion-"+id);
   conversion.hidden=valor===null;
-  conversion.textContent=valor===null?"":"− "+numero(valor*FACTORES_STOCK[id]);
+  conversion.textContent=valor===null?"":"− "+numero(valor*FACTORES_STOCK[id])+" mcs";
+  conversion.classList.toggle("negativo",valor!==null&&valor<0);
   conversion.title=valor===null?"":numero(valor)+" × "+FACTORES_STOCK[id].toLocaleString("es-UY",{maximumFractionDigits:3})+" = "+numero(valor*FACTORES_STOCK[id]);
   const estimacion=$("camiones-"+id);
   estimacion.hidden=valor===null;
