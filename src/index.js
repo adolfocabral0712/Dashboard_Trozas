@@ -1,249 +1,336 @@
-const ORIGENES = {
+const RUTAS = {
   "/api/produccion": {
     secret: "DROPBOX_PRODUCCION_URL",
-    archivo: "produccion.xlsx",
-    tipo: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    tipo: "excel"
   },
 
   "/api/recibo": {
     secret: "DROPBOX_RECIBO_URL",
-    archivo: "recibo.xlsb",
-    tipo: "application/vnd.ms-excel.sheet.binary.macroEnabled.12"
+    tipo: "excel"
   },
 
   "/api/despachos": {
     secret: "DROPBOX_DESPACHOS_URL",
-    archivo: "despachos.json",
-    tipo: "application/json; charset=utf-8",
-    json: true
+    tipo: "despachos"
+  },
+
+  "/api/mediciones-pulpa": {
+    secret: "DROPBOX_MEDICIONES_PULPA_URL",
+    tipo: "mediciones"
   }
 };
 
-function error(mensaje, status = 500) {
-  return Response.json(
-    { error: mensaje },
-    {
-      status,
-      headers: {
-        "Cache-Control": "no-store",
-        "X-Content-Type-Options": "nosniff"
-      }
+function responderJSON(datos, status = 200) {
+  return new Response(JSON.stringify(datos), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store, no-cache, must-revalidate",
+      "X-Content-Type-Options": "nosniff"
     }
-  );
+  });
 }
 
-async function descargarFuente(config, env) {
-  const secreto = env[config.secret];
+function prepararEnlaceDropbox(valor) {
+  const url = new URL(String(valor).trim());
 
-  if (!secreto) {
-    return error(
-      "Falta configurar el Secret " + config.secret + ".",
-      503
-    );
+  if (url.protocol !== "https:") {
+    throw new Error("El enlace debe usar HTTPS.");
   }
 
-  let enlace;
-
-  try {
-    enlace = new URL(secreto.trim());
-
-    const dominioValido = [
-      "dl.dropbox.com",
-      "www.dropbox.com",
-      "dropbox.com"
-    ].includes(enlace.hostname);
-
-    if (
-      enlace.protocol !== "https:" ||
-      !dominioValido ||
-      enlace.username ||
-      enlace.password
-    ) {
-      return error(
-        "El Secret " + config.secret +
-        " debe contener un enlace HTTPS de Dropbox.",
-        503
-      );
-    }
-
-    enlace.searchParams.set("dl", "1");
-  } catch {
-    return error(
-      "El Secret " + config.secret +
-      " no contiene un enlace válido.",
-      503
-    );
+  if (
+    url.hostname === "www.dropbox.com" ||
+    url.hostname === "dropbox.com"
+  ) {
+    url.hostname = "dl.dropbox.com";
   }
 
-  try {
-    const respuesta = await fetch(enlace.toString(), {
-      method: "GET",
-      redirect: "follow",
+  if (
+    url.hostname === "dl.dropbox.com" ||
+    url.hostname === "dl.dropboxusercontent.com"
+  ) {
+    url.searchParams.set("dl", "1");
+  }
 
-      headers: {
-        "Accept": config.json
-          ? "application/json"
-          : "application/octet-stream",
+  return url.href;
+}
 
-        "Cache-Control": "no-cache"
-      },
+function normalizar(valor) {
+  return String(valor ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
 
-      cf: {
-        cacheTtl: 0,
-        cacheEverything: false
-      },
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const ruta = RUTAS[url.pathname];
 
-      signal: AbortSignal.timeout(80000)
-    });
+    // ========================================================
+    // ARCHIVOS DEL DASHBOARD
+    // ========================================================
 
-    if (!respuesta.ok) {
-      await respuesta.body?.cancel();
-
-      return error(
-        "Dropbox no pudo entregar el archivo (HTTP " +
-        respuesta.status + ").",
-        502
-      );
-    }
-
-    const tipo = (
-      respuesta.headers.get("Content-Type") || ""
-    ).toLowerCase();
-
-    if (
-      tipo.includes("text/html") ||
-      (!config.json && tipo.includes("application/json")) ||
-      !respuesta.body
-    ) {
-      await respuesta.body?.cancel();
-
-      return error(
-        "Dropbox no devolvió el archivo esperado. " +
-        "Revisá el enlace del Secret.",
-        502
-      );
-    }
-
-    // JSON de despachos: entregar solamente LAS ACACIAS UPM.
-    if (config.json) {
-      const datos = await respuesta.json();
-
-      const registros = Array.isArray(datos)
-        ? datos
-        : datos.registros;
-
-      if (!Array.isArray(registros)) {
-        return error(
-          "El JSON de Despachos no contiene una lista registros.",
-          502
+    if (!ruta) {
+      if (url.pathname.startsWith("/api/")) {
+        return responderJSON(
+          {
+            error: "Ruta no encontrada."
+          },
+          404
         );
       }
 
-      const filtrados = registros.filter(registro => {
-        if (
-          !registro ||
-          typeof registro !== "object"
-        ) {
-          return false;
-        }
+      if (env.ASSETS) {
+        return env.ASSETS.fetch(request);
+      }
 
-        const predio = String(registro.predio || "")
-          .normalize("NFD")
-          .replace(/[\u0300-\u036f]/g, "")
-          .toUpperCase();
-
-        return predio.includes("LAS ACACIAS UPM");
-      });
-
-      return Response.json(
+      return new Response(
+        "Falta configurar ASSETS para servir public/index.html.",
         {
-          actualizado: datos.actualizado || null,
-          cantidadRegistros: filtrados.length,
-          registros: filtrados
-        },
-        {
+          status: 503,
           headers: {
-            "Cache-Control": "no-store, max-age=0",
-            "X-Content-Type-Options": "nosniff"
+            "Content-Type": "text/plain; charset=utf-8"
           }
         }
       );
     }
 
-    // Archivos Excel: transmitir sin exponer el enlace de Dropbox.
-    return new Response(respuesta.body, {
-      headers: {
-        "Content-Type": config.tipo,
+    // ========================================================
+    // VALIDACIONES
+    // ========================================================
 
-        "Content-Disposition":
-          'inline; filename="' + config.archivo + '"',
-
-        "Cache-Control": "no-store, max-age=0",
-
-        "X-Content-Type-Options": "nosniff"
-      }
-    });
-  } catch (e) {
-    const timeout =
-      e.name === "TimeoutError" ||
-      e.name === "AbortError";
-
-    return error(
-      timeout
-        ? "Dropbox demoró demasiado. Intentá actualizar nuevamente."
-        : "No se pudo descargar el archivo desde Dropbox. Intentá actualizar nuevamente.",
-      502
-    );
-  }
-}
-
-export default {
-  async fetch(request, env) {
-    const ruta = new URL(request.url).pathname;
-
-    // Rutas de datos.
-    if (ruta.startsWith("/api/")) {
-      if (request.method !== "GET") {
-        return error(
-          "Método no permitido.",
-          405
-        );
-      }
-
-      const config = ORIGENES[ruta];
-
-      if (!config) {
-        return error(
-          "Ruta no encontrada.",
-          404
-        );
-      }
-
-      return descargarFuente(config, env);
+    if (request.method !== "GET") {
+      return new Response(null, {
+        status: 405,
+        headers: {
+          Allow: "GET"
+        }
+      });
     }
 
-    // Dashboard y archivos estáticos.
-    const respuesta = await env.ASSETS.fetch(request);
-
-    const salida = new Response(
-      respuesta.body,
-      respuesta
-    );
-
-    const tipo = salida.headers.get("Content-Type") || "";
-
-    if (tipo.includes("text/html")) {
-      salida.headers.set(
-        "Cache-Control",
-        "no-store, max-age=0"
+    if (
+      !env[ruta.secret] ||
+      !String(env[ruta.secret]).trim()
+    ) {
+      return responderJSON(
+        {
+          error:
+            "Falta configurar el Secret " +
+            ruta.secret +
+            " en Cloudflare."
+        },
+        500
       );
     }
 
-    salida.headers.set(
-      "X-Content-Type-Options",
-      "nosniff"
-    );
+    const control = new AbortController();
 
-    return salida;
+    const temporizador = setTimeout(() => {
+      control.abort();
+    }, 60000);
+
+    try {
+      // ======================================================
+      // DESCARGAR DESDE DROPBOX
+      // ======================================================
+
+      const respuesta = await fetch(
+        prepararEnlaceDropbox(env[ruta.secret]),
+        {
+          method: "GET",
+          redirect: "follow",
+          signal: control.signal,
+
+          headers: {
+            Accept:
+              ruta.tipo === "excel"
+                ? "application/octet-stream,*/*"
+                : "application/json,text/plain,*/*",
+
+            "Cache-Control": "no-cache"
+          },
+
+          cf: {
+            cacheTtl: 0,
+            cacheEverything: false
+          }
+        }
+      );
+
+      if (!respuesta.ok) {
+        return responderJSON(
+          {
+            error:
+              "Dropbox respondió HTTP " +
+              respuesta.status +
+              " al consultar " +
+              ruta.secret +
+              "."
+          },
+          502
+        );
+      }
+
+      const tipoContenido = (
+        respuesta.headers.get("Content-Type") || ""
+      ).toLowerCase();
+
+      if (tipoContenido.includes("text/html")) {
+        return responderJSON(
+          {
+            error:
+              "Dropbox devolvió una página HTML. " +
+              "Revisá el enlace de descarga del Secret " +
+              ruta.secret +
+              "."
+          },
+          502
+        );
+      }
+
+      // ======================================================
+      // PRODUCCIÓN Y RECIBO: ARCHIVOS EXCEL
+      // ======================================================
+
+      if (ruta.tipo === "excel") {
+        if (tipoContenido.includes("application/json")) {
+          return responderJSON(
+            {
+              error: "El enlace no devolvió un Excel."
+            },
+            502
+          );
+        }
+
+        const bytes = await respuesta.arrayBuffer();
+
+        if (!bytes.byteLength) {
+          return responderJSON(
+            {
+              error: "El Excel descargado está vacío."
+            },
+            502
+          );
+        }
+
+        return new Response(bytes, {
+          headers: {
+            "Content-Type": "application/octet-stream",
+            "Cache-Control":
+              "no-store, no-cache, must-revalidate",
+            "X-Content-Type-Options": "nosniff"
+          }
+        });
+      }
+
+      // ======================================================
+      // LEER JSON
+      // ======================================================
+
+      let datos;
+
+      try {
+        const contenido = (await respuesta.text()).replace(
+          /^\uFEFF/,
+          ""
+        );
+
+        datos = JSON.parse(contenido);
+      } catch {
+        return responderJSON(
+          {
+            error:
+              "El archivo de " +
+              ruta.secret +
+              " no contiene JSON válido."
+          },
+          502
+        );
+      }
+
+      // ======================================================
+      // MEDICIONES PULPA: PILASONLINE.JSON
+      // ======================================================
+
+      if (ruta.tipo === "mediciones") {
+        if (
+          !datos ||
+          !Array.isArray(datos.datos) ||
+          datos.datos.some(
+            registro =>
+              !registro ||
+              typeof registro !== "object" ||
+              Array.isArray(registro)
+          )
+        ) {
+          return responderJSON(
+            {
+              error:
+                "PilasOnline.json debe contener una lista " +
+                "datos con sus registros."
+            },
+            502
+          );
+        }
+
+        return responderJSON(datos);
+      }
+
+      // ======================================================
+      // DESPACHOS: SOLO LAS ACACIAS UPM
+      // ======================================================
+
+      const registros = Array.isArray(datos)
+        ? datos
+        : datos?.registros;
+
+      if (
+        !Array.isArray(registros) ||
+        registros.some(
+          registro =>
+            !registro ||
+            typeof registro !== "object" ||
+            Array.isArray(registro)
+        )
+      ) {
+        return responderJSON(
+          {
+            error:
+              "El JSON de Despachos debe contener " +
+              "una lista de registros."
+          },
+          502
+        );
+      }
+
+      const filtrados = registros.filter(registro =>
+        normalizar(registro.predio).includes(
+          "las acacias upm"
+        )
+      );
+
+      return responderJSON({
+        actualizado: Array.isArray(datos)
+          ? ""
+          : datos.actualizado || "",
+
+        registros: filtrados
+      });
+    } catch (error) {
+      return responderJSON(
+        {
+          error:
+            error.name === "AbortError"
+              ? "La descarga de Dropbox superó los 60 segundos."
+              : "No se pudo descargar el archivo de Dropbox. " +
+                "Revisá el Secret y la conexión."
+        },
+        502
+      );
+    } finally {
+      clearTimeout(temporizador);
+    }
   }
 };
