@@ -282,7 +282,7 @@ dialog h2{margin-top:0;font-family:Georgia,serif;color:var(--bosque)}
     <div class="tarjeta-contenido">
       <h2>PRODUCCIÓN PULPA</h2>
       <div id="numero-produccion-pulpa" class="numero">—</div>
-      <div class="detalle">m³ · Ver detalle por producto</div>
+      <div class="detalle">m³ × 0,85 · Ver detalle por producto</div>
     </div>
   </button>
   <article class="tarjeta stock-monte">
@@ -308,7 +308,7 @@ dialog h2{margin-top:0;font-family:Georgia,serif;color:var(--bosque)}
     <div class="icono-tarjeta"><svg aria-hidden="true"><use href="#i-troncos"/></svg></div>
     <div class="tarjeta-contenido">
       <h2>STOCK ROJO</h2>
-      <div class="stock-valor"><span id="stock-rojo" class="numero">—</span><span id="camiones-rojo" class="camiones-stock" hidden></span></div>
+      <div class="stock-valor"><span id="stock-rojo" class="numero">—</span><span id="camiones-rojo" class="camiones-stock" hidden></span><span id="conversion-rojo" class="camiones-stock" hidden></span></div>
       <div id="detalle-stock-rojo" class="detalle">Pendiente de lectura</div>
     </div>
   </article>
@@ -316,7 +316,7 @@ dialog h2{margin-top:0;font-family:Georgia,serif;color:var(--bosque)}
     <div class="icono-tarjeta"><svg aria-hidden="true"><use href="#i-troncos"/></svg></div>
     <div class="tarjeta-contenido">
       <h2>STOCK AMARILLO</h2>
-      <div class="stock-valor"><span id="stock-amarillo" class="numero">—</span><span id="camiones-amarillo" class="camiones-stock" hidden></span></div>
+      <div class="stock-valor"><span id="stock-amarillo" class="numero">—</span><span id="camiones-amarillo" class="camiones-stock" hidden></span><span id="conversion-amarillo" class="camiones-stock" hidden></span></div>
       <div id="detalle-stock-amarillo" class="detalle">Pendiente de lectura</div>
     </div>
   </article>
@@ -324,7 +324,7 @@ dialog h2{margin-top:0;font-family:Georgia,serif;color:var(--bosque)}
     <div class="icono-tarjeta"><svg aria-hidden="true"><use href="#i-troncos"/></svg></div>
     <div class="tarjeta-contenido">
       <h2>STOCK VERDE</h2>
-      <div class="stock-valor"><span id="stock-verde" class="numero">—</span><span id="camiones-verde" class="camiones-stock" hidden></span></div>
+      <div class="stock-valor"><span id="stock-verde" class="numero">—</span><span id="camiones-verde" class="camiones-stock" hidden></span><span id="conversion-verde" class="camiones-stock" hidden></span></div>
       <div id="detalle-stock-verde" class="detalle">Pendiente de lectura</div>
     </div>
   </article>
@@ -596,6 +596,8 @@ const COLUMNAS_DESCARTE=[
 
 const COLORES=["ROJO","AMARILLO","VERDE"];
 const PALETA={ROJO:"#c64c45",AMARILLO:"#d8b238",VERDE:"#5d8f64"};
+const FACTOR_MEDICIONES_PULPA=0.85;
+const FACTORES_STOCK={rojo:0.746,amarillo:0.876,verde:1.253};
 
 const SERIES_QUINCENA=[
   {id:"PRODUCCION",nombre:"PRODUCCIÓN",color:"#295344"},
@@ -1644,6 +1646,10 @@ function ponerStock(id,valor,detalle,error=false){
 
   if(id==="monte")return;
 
+  const conversion=$("conversion-"+id);
+  conversion.hidden=valor===null;
+  conversion.textContent=valor===null?"":"− "+numero(valor*FACTORES_STOCK[id]);
+  conversion.title=valor===null?"":numero(valor)+" × "+FACTORES_STOCK[id].toLocaleString("es-UY",{maximumFractionDigits:3})+" = "+numero(valor*FACTORES_STOCK[id]);
   const estimacion=$("camiones-"+id);
   estimacion.hidden=valor===null;
 
@@ -2553,7 +2559,7 @@ function calculoProduccionPulpa(){
     if(!tieneContenido(fila.m3Pulpa)){
       grupo.sinMedicion++;resultado.sinMedicion++;continue;
     }
-    const valor=numeroCelda(fila.m3Pulpa);
+    const valor=numeroCelda(fila.m3Pulpa)*FACTOR_MEDICIONES_PULPA;
     if(!Number.isFinite(valor)){
       resultado.error="Hay valores no numéricos en M3 para "+grupo.producto+".";
       return resultado;
@@ -2574,7 +2580,7 @@ function mostrarDetalleProduccionPulpa(){
   $("totalProduccionPulpa").textContent=d.error?"—":numero(d.total);
   const cuadro=cuadroSeleccionado==="__SIN_CUADRO__"?"Sin cuadro":cuadroSeleccionado||"Todos los cuadros";
   $("alcanceProduccionPulpa").textContent=d.error||
-    "Cuadro: "+cuadro+" · Suma de M³ de Mediciones pulpa."+
+    "Cuadro: "+cuadro+" · Suma de M³ × 0,85 de Mediciones pulpa."+
     (d.sinMedicion?" "+numero(d.sinMedicion)+" pilas sin M³ informado, excluidas de la suma.":"");
   $("alcanceProduccionPulpa").classList.toggle("error",Boolean(d.error));
 }
@@ -2582,7 +2588,7 @@ function mostrarDetalleProduccionPulpa(){
 function actualizarProduccionPulpa(){
   const d=calculoProduccionPulpa();
   $("numero-produccion-pulpa").textContent=d.error?"—":numero(d.total);
-  $("tarjetaProduccionPulpa").title=d.error||"Suma de M³ · Grandis 7.20 FSC + Grandis 5.80 FSC · cuadro seleccionado";
+  $("tarjetaProduccionPulpa").title=d.error||"Suma de M³ × 0,85 · Grandis 7.20 FSC + Grandis 5.80 FSC · cuadro seleccionado";
   $("numero-produccion-pulpa").classList.toggle("error",Boolean(tablas.mediciones.error)||Boolean(d.error&&!tablas.mediciones.cargando&&tablas.mediciones.lectura));
   if($("modalProduccionPulpa").open)mostrarDetalleProduccionPulpa();
 }
@@ -2844,6 +2850,11 @@ function cargarMediciones(datos){
     const m=texto(r.PREDIO).match(/LAS\s+ACACIAS\s+UPM\s*[-–—]\s*(.+?)\s*$/i);
     return {cuadro:m?normalizarCuadro(m[1]):"",productoPulpa:texto(r.PRODUCTO),m3Pulpa:r.M3,valores:claves.map(c=>{
       const v=r[c];if(v===null||v===undefined)return "";
+      if(c==="M3"){
+        const m3=numeroCelda(v);
+        if(!Number.isFinite(m3))throw new Error("Mediciones pulpa: valor no numérico en M3.");
+        return numero(m3*FACTOR_MEDICIONES_PULPA);
+      }
       if(c==="CREACION"){
         const fecha=fechaTexto(v),hora=texto(v).match(/[ T](\d{2}:\d{2}(?::\d{2})?)/);
         return fecha+(hora?" "+hora[1]:"");
