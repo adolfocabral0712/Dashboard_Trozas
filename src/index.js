@@ -3,17 +3,14 @@ const RUTAS = {
     secret: "DROPBOX_PRODUCCION_URL",
     tipo: "excel"
   },
-
   "/api/recibo": {
     secret: "DROPBOX_RECIBO_URL",
     tipo: "excel"
   },
-
   "/api/despachos": {
     secret: "DROPBOX_DESPACHOS_URL",
     tipo: "despachos"
   },
-
   "/api/mediciones-pulpa": {
     secret: "DROPBOX_MEDICIONES_PULPA_URL",
     tipo: "mediciones"
@@ -59,8 +56,13 @@ function normalizar(valor) {
   return String(valor ?? "")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
+    .toUpperCase()
+    .replace(/\s+/g, " ")
     .trim();
+}
+
+function esLasAcacias(valor) {
+  return normalizar(valor).includes("LAS ACACIAS UPM");
 }
 
 export default {
@@ -68,16 +70,11 @@ export default {
     const url = new URL(request.url);
     const ruta = RUTAS[url.pathname];
 
-    // ========================================================
-    // ARCHIVOS DEL DASHBOARD
-    // ========================================================
-
+    // Servir el dashboard y sus archivos.
     if (!ruta) {
       if (url.pathname.startsWith("/api/")) {
         return responderJSON(
-          {
-            error: "Ruta no encontrada."
-          },
+          { error: "Ruta no encontrada." },
           404
         );
       }
@@ -96,10 +93,6 @@ export default {
         }
       );
     }
-
-    // ========================================================
-    // VALIDACIONES
-    // ========================================================
 
     if (request.method !== "GET") {
       return new Response(null, {
@@ -126,32 +119,25 @@ export default {
     }
 
     const control = new AbortController();
-
-    const temporizador = setTimeout(() => {
-      control.abort();
-    }, 60000);
+    const temporizador = setTimeout(
+      () => control.abort(),
+      60000
+    );
 
     try {
-      // ======================================================
-      // DESCARGAR DESDE DROPBOX
-      // ======================================================
-
       const respuesta = await fetch(
         prepararEnlaceDropbox(env[ruta.secret]),
         {
           method: "GET",
           redirect: "follow",
           signal: control.signal,
-
           headers: {
             Accept:
               ruta.tipo === "excel"
                 ? "application/octet-stream,*/*"
                 : "application/json,text/plain,*/*",
-
             "Cache-Control": "no-cache"
           },
-
           cf: {
             cacheTtl: 0,
             cacheEverything: false
@@ -190,16 +176,11 @@ export default {
         );
       }
 
-      // ======================================================
-      // PRODUCCIÓN Y RECIBO: ARCHIVOS EXCEL
-      // ======================================================
-
+      // Producción y Recibo: descargar Excel.
       if (ruta.tipo === "excel") {
         if (tipoContenido.includes("application/json")) {
           return responderJSON(
-            {
-              error: "El enlace no devolvió un Excel."
-            },
+            { error: "El enlace no devolvió un Excel." },
             502
           );
         }
@@ -208,9 +189,7 @@ export default {
 
         if (!bytes.byteLength) {
           return responderJSON(
-            {
-              error: "El Excel descargado está vacío."
-            },
+            { error: "El Excel descargado está vacío." },
             502
           );
         }
@@ -225,17 +204,11 @@ export default {
         });
       }
 
-      // ======================================================
-      // LEER JSON
-      // ======================================================
-
       let datos;
 
       try {
-        const contenido = (await respuesta.text()).replace(
-          /^\uFEFF/,
-          ""
-        );
+        const contenido = (await respuesta.text())
+          .replace(/^\uFEFF/, "");
 
         datos = JSON.parse(contenido);
       } catch {
@@ -250,10 +223,7 @@ export default {
         );
       }
 
-      // ======================================================
-      // MEDICIONES PULPA: PILASONLINE.JSON
-      // ======================================================
-
+      // Mediciones pulpa: solamente Las Acacias UPM.
       if (ruta.tipo === "mediciones") {
         if (
           !datos ||
@@ -268,20 +238,27 @@ export default {
           return responderJSON(
             {
               error:
-                "PilasOnline.json debe contener una lista " +
-                "datos con sus registros."
+                "PilasOnline.json debe contener una " +
+                "lista datos con sus registros."
             },
             502
           );
         }
 
-        return responderJSON(datos);
+        const filtrados = datos.datos.filter(registro =>
+          esLasAcacias(
+            registro.PREDIO ?? registro.predio
+          )
+        );
+
+        return responderJSON({
+          ...datos,
+          cantidad_registros: filtrados.length,
+          datos: filtrados
+        });
       }
 
-      // ======================================================
-      // DESPACHOS: SOLO LAS ACACIAS UPM
-      // ======================================================
-
+      // Despachos: solamente Las Acacias UPM.
       const registros = Array.isArray(datos)
         ? datos
         : datos?.registros;
@@ -306,16 +283,13 @@ export default {
       }
 
       const filtrados = registros.filter(registro =>
-        normalizar(registro.predio).includes(
-          "las acacias upm"
-        )
+        esLasAcacias(registro.predio)
       );
 
       return responderJSON({
         actualizado: Array.isArray(datos)
           ? ""
           : datos.actualizado || "",
-
         registros: filtrados
       });
     } catch (error) {
