@@ -52,9 +52,6 @@ button.tarjeta{font:inherit;width:100%;color:var(--texto)}
 button.tarjeta:hover{border-color:var(--oro);background:#fffdf4}
 .error,.negativo{color:#aa3c35!important}
 .grafico,.panel,.grafico-quincena{background:var(--tarjeta);border:1px solid var(--borde);border-radius:13px;box-shadow:var(--sombra);overflow:hidden}
-.grafico-interactivo{cursor:pointer}
-.grafico-interactivo:hover{border-color:var(--oro)}
-.grafico-interactivo:focus-visible{outline:3px solid #b5995f80;outline-offset:3px}
 #modalProduccionTrozas{width:min(720px,94vw)}
 #modalProduccionTrozas .tabla-detalle{font-size:13px}
 #modalProduccionTrozas th,#modalProduccionTrozas td{min-width:0;max-width:none;white-space:nowrap;text-align:center;padding:10px}
@@ -278,14 +275,14 @@ dialog h2{margin-top:0;font-family:Georgia,serif;color:var(--bosque)}
   <span id="alcanceCuadro" aria-live="polite">Insumos y CHAPAS - Cajas Stock: todos los cuadros.</span>
 </section>
 <section class="tarjetas tarjetas-principales" aria-label="Totales">
-  <article class="tarjeta">
+  <button id="tarjetaProduccionTrozas" class="tarjeta" type="button" aria-haspopup="dialog" aria-controls="modalProduccionTrozas">
     <div class="icono-tarjeta"><svg aria-hidden="true"><use href="#i-troncos"/></svg></div>
     <div class="tarjeta-contenido">
       <h2>PRODUCCIÓN TROZAS</h2>
       <div id="numero-produccion" class="numero">—</div>
       <div id="fecha-produccion" class="detalle">Último dato: —</div>
     </div>
-  </article>
+  </button>
   <button id="tarjetaProduccionPulpa" class="tarjeta" type="button" aria-haspopup="dialog" aria-controls="modalProduccionPulpa">
     <div class="icono-tarjeta"><svg aria-hidden="true"><use href="#i-troncos"/></svg></div>
     <div class="tarjeta-contenido">
@@ -366,10 +363,10 @@ dialog h2{margin-top:0;font-family:Georgia,serif;color:var(--bosque)}
 </section>
 
 <section class="graficos" aria-label="Gráficos">
-  <article id="abrirProduccionTrozas" class="grafico grafico-interactivo" role="button" tabindex="0" aria-haspopup="dialog" aria-controls="modalProduccionTrozas" aria-label="Ver detalle de Producción Trozas Monte por color, cantidad y mcs">
+  <article class="grafico">
     <h2><svg aria-hidden="true"><use href="#i-bosque"/></svg>PRODUCCIÓN TROZAS MONTE</h2>
     <div id="graficoProduccionColor" class="visual"></div>
-    <div class="alcance">Ver detalle de cantidades y mcs · Responde a los filtros de Producción.</div>
+    <div class="alcance">Responde a los filtros de Producción.</div>
   </article>
   <article class="grafico">
     <h2><svg aria-hidden="true"><use href="#i-camion"/></svg>DESPACHO DE TROZAS</h2>
@@ -3177,12 +3174,7 @@ $("cerrarTrozasCamion").addEventListener("click",()=>{
 $("cerrarChapas").addEventListener("click",()=>{
   $("modalChapas").close();
 });
-$("abrirProduccionTrozas").addEventListener("click",abrirDetalleProduccionTrozas);
-$("abrirProduccionTrozas").addEventListener("keydown",evento=>{
-  if(evento.key==="Enter"||evento.key===" "){
-    evento.preventDefault();abrirDetalleProduccionTrozas();
-  }
-});
+$("tarjetaProduccionTrozas").addEventListener("click",abrirDetalleProduccionTrozas);
 $("cerrarProduccionTrozas").addEventListener("click",()=>{
   $("modalProduccionTrozas").close();
 });
