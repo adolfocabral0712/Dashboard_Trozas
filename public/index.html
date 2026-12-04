@@ -99,7 +99,9 @@ fieldset.productos{margin:0;padding:0;border:none;min-width:0}
 .leyenda-item{display:flex;align-items:center;gap:7px}
 .punto{width:10px;height:10px;border-radius:50%}
 #avisoQuincena{padding:5px 22px 15px;text-align:center;font-size:12px;color:var(--secundario);line-height:1.6}
-.botones-tablas{grid-template-columns:repeat(5,minmax(0,1fr))}
+.botones-tablas{grid-template-columns:repeat(6,minmax(0,1fr))}
+.boton-tabla{min-width:0}
+.boton-tabla span{overflow-wrap:normal}
 .boton-tabla{border:1px solid #c8b47f;border-radius:12px;background:var(--tarjeta);color:var(--bosque);box-shadow:var(--sombra);padding:18px 20px;display:flex;align-items:center;gap:13px;text-align:left}
 .boton-tabla>svg{width:28px;height:28px;flex-shrink:0}
 .boton-tabla span{flex:1;font-family:Georgia,serif;font-size:19px;font-weight:bold}
@@ -433,13 +435,16 @@ dialog h2{margin-top:0;font-family:Georgia,serif;color:var(--bosque)}
   <button class="boton-tabla" data-tab="transito" aria-expanded="false" aria-controls="listado">
     <svg aria-hidden="true"><use href="#i-camion"/></svg><span>En Tránsito</span><svg class="flecha" aria-hidden="true"><use href="#i-flecha"/></svg>
   </button>
+  <button class="boton-tabla" data-tab="mediciones" aria-expanded="false" aria-controls="listado">
+    <svg aria-hidden="true"><use href="#i-troncos"/></svg><span>Mediciones pulpa</span><svg class="flecha" aria-hidden="true"><use href="#i-flecha"/></svg>
+  </button>
 </nav>
 
 <section id="listado" class="panel" hidden>
   <h2 id="tituloTabla" class="titulo-tabla">Producción</h2>
   <div class="controles">
     <input id="buscar" type="search" placeholder="Buscar en toda la tabla..." aria-label="Buscar">
-    <label>Fila de encabezados<input id="fila" type="number" min="1" max="100" value="3"></label>
+    <label id="controlFila">Fila de encabezados<input id="fila" type="number" min="1" max="100" value="3"></label>
     <label>Filas
       <select id="limite">
         <option value="25">25</option>
@@ -542,7 +547,8 @@ const TITULO_RECIBO="B3R UPM Las Acacias - Polo Logistico";
 const URLS={
   produccion:"/api/produccion",
   recibo:"/api/recibo",
-  despachos:"/api/despachos"
+  despachos:"/api/despachos",
+  mediciones:"/api/mediciones-pulpa"
 };
 
 const CONFIG={
@@ -550,7 +556,8 @@ const CONFIG={
   insumos:{origen:"produccion",hoja:"INSUMOS",fila:1},
   ajustes:{origen:"produccion",hoja:"AJUSTES",fila:1},
   recibo:{origen:"recibo",hoja:"tati las acacias",fila:1},
-  transito:{origen:"despachos",hoja:"En Tránsito",fila:1}
+  transito:{origen:"despachos",hoja:"En Tránsito",fila:1},
+  mediciones:{origen:"mediciones",hoja:"Mediciones pulpa",fila:1}
 };
 
 const GRUPOS_PRODUCCION={
@@ -1179,6 +1186,7 @@ function normalizarCuadro(valor){
 }
 
 function cuadroDeFila(id,fila){
+  if(id==="mediciones")return fila.cuadro||"";
   if(id==="transito"){
     const predio=texto(fila.valores[2]);
     const coincidencia=predio.match(/LAS\s+ACACIAS\s+UPM\s*[-–—]\s*(.+?)\s*$/i);
@@ -2586,6 +2594,11 @@ function mostrarFilas(){
   if(t.orden!==null){
     resultado.sort((a,b)=>{
       let av=a.valores[t.orden],bv=b.valores[t.orden];
+      if(activa==="mediciones"&&["M3","LAT","LONG","PILA"].includes(t.claves?.[t.orden])){
+        const na=av===""?null:numeroCelda(av),nb=bv===""?null:numeroCelda(bv);
+        if(na===null||nb===null)return na===nb?0:na===null?1:-1;
+        return (na-nb)*t.direccion;
+      }
       if(esFecha(t.columnas[t.orden])){
         av=claveFecha(av);
         bv=claveFecha(bv);
@@ -2658,6 +2671,7 @@ function mostrarFilas(){
 
   const avisos=[
     ...(t.error?[t.error]:[]),
+    ...(activa==="mediciones"&&t.lectura?[numero(resultado.length)+" de "+numero(t.filas.length)+" registros · Actualizado: "+(t.actualizado||"—")]:[]),
     ...(activa==="transito"&&t.avisoCruce?[t.avisoCruce]:[]),
     ...(activa==="produccion"&&t.faltantes.length
       ?["Producción: "+t.faltantes.join(", ")]:[]),
@@ -2694,8 +2708,9 @@ function mostrar(){
   $("tituloTabla").textContent=activa==="recibo"
     ?TITULO_RECIBO
     :activa==="produccion"?"Producción":
-      activa==="transito"?"En Tránsito":activa==="ajustes"?"Ajustes":"Insumos";
+      activa==="transito"?"En Tránsito":activa==="ajustes"?"Ajustes":activa==="mediciones"?"Mediciones pulpa":"Insumos";
 
+  $("controlFila").hidden=activa==="mediciones";
   $("buscar").value=tablas[activa].busqueda;
   $("fila").value=CONFIG[activa].fila;
   $("fila").disabled=activa!=="recibo"||ocupado;
@@ -2729,6 +2744,67 @@ function errorOrigen(origen,mensaje){
   for(const id of idsDelOrigen(origen)){
     tablas[id].error=mensaje;
     tablas[id].cargando=false;
+  }
+}
+
+function cargarMediciones(datos){
+  if(!datos||typeof datos!=="object"||!Array.isArray(datos.datos)||
+    datos.datos.some(r=>!r||typeof r!=="object"||Array.isArray(r))){
+    throw new Error("Mediciones pulpa: se esperaba un JSON con una lista datos.");
+  }
+  const claves=[...new Set([
+    ...(Array.isArray(datos.columnas)?datos.columnas.filter(c=>typeof c==="string"&&c.trim()):[]),
+    ...datos.datos.flatMap(r=>Object.keys(r))
+  ])];
+  if(!claves.length)throw new Error("Mediciones pulpa: no se encontraron columnas.");
+  const nombres={M3:"M³",LAT:"Latitud",LONG:"Longitud",CREACION:"Fecha creación"};
+  const columnas=claves.map(c=>nombres[c]||nombrePropio(c));
+  const anterior=tablas.mediciones;
+  const mismos=JSON.stringify(anterior.columnas)===JSON.stringify(columnas);
+  const filas=datos.datos.map(r=>{
+    const m=texto(r.PREDIO).match(/LAS\s+ACACIAS\s+UPM\s*[-–—]\s*(.+?)\s*$/i);
+    return {cuadro:m?normalizarCuadro(m[1]):"",valores:claves.map(c=>{
+      const v=r[c];if(v===null||v===undefined)return "";
+      if(c==="CREACION"){
+        const fecha=fechaTexto(v),hora=texto(v).match(/[ T](\d{2}:\d{2}(?::\d{2})?)/);
+        return fecha+(hora?" "+hora[1]:"");
+      }
+      if(typeof v==="number"){
+        if(!Number.isFinite(v))throw new Error("Mediciones pulpa: valor numérico inválido.");
+        return c==="PILA"?texto(v):v.toLocaleString("es-UY",{maximumFractionDigits:c==="LAT"||c==="LONG"?8:2});
+      }
+      return typeof v==="object"?JSON.stringify(v):texto(v);
+    })};
+  });
+  Object.assign(anterior,{
+    columnas,filas,claves,
+    filtros:mismos?anterior.filtros:columnas.map(()=>""),
+    orden:mismos?anterior.orden:null,
+    direccion:mismos?anterior.direccion:1,
+    pagina:mismos?anterior.pagina:1,
+    lectura:new Date().toISOString(),
+    actualizado:texto(datos.actualizado),cargando:false,error:""
+  });
+}
+
+async function descargarMediciones(){
+  const t=tablas.mediciones,control=new AbortController();
+  const timer=setTimeout(()=>control.abort(),90000);
+  t.cargando=true;t.error="";
+  try{
+    const respuesta=await fetch(URLS.mediciones,{
+      cache:"no-store",mode:"same-origin",signal:control.signal
+    });
+    if(!respuesta.ok){
+      let mensaje="No se pudieron cargar Mediciones pulpa (HTTP "+respuesta.status+").";
+      try{const d=await respuesta.json();if(d.error)mensaje=d.error;}catch{}
+      throw new Error(mensaje);
+    }
+    cargarMediciones(await respuesta.json());
+  }catch(e){
+    t.error=e.name==="AbortError"?"Mediciones pulpa: la descarga superó los 90 segundos.":e.message;
+  }finally{
+    clearTimeout(timer);t.cargando=false;actualizarEstado();mostrar();
   }
 }
 
@@ -2799,6 +2875,7 @@ async function actualizar(){
       "No se cargó el lector Excel. Revisá la conexión y recargá.";
     errorOrigen("produccion",mensaje);
     errorOrigen("recibo",mensaje);
+    await Promise.allSettled([descargarDespachos(),descargarMediciones()]);
     actualizarDashboard();
     mostrar();
     return;
@@ -2820,7 +2897,8 @@ async function actualizar(){
     await Promise.allSettled([
       descargar("produccion"),
       descargar("recibo"),
-      descargarDespachos()
+      descargarDespachos(),
+      descargarMediciones()
     ]);
   }finally{
     bloquear(false);
@@ -2969,7 +3047,7 @@ window.addEventListener("resize",actualizarDespachoDiario);
 
 $("selectorCuadro").addEventListener("change",()=>{
   cuadroSeleccionado=$("selectorCuadro").value;
-  for(const id of FUENTES_CUADRO)tablas[id].pagina=1;
+  for(const id of [...FUENTES_CUADRO,"mediciones"])tablas[id].pagina=1;
   actualizarDashboard();
   mostrar();
 });
